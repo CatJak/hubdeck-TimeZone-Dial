@@ -1,7 +1,7 @@
 {
   "id": "io.github.catjak.timezones",
   "name": "Time Zones",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "command": "node plugin.js",
   "permissions": [
     "processes",
@@ -11,7 +11,7 @@
     {
       "id": "dial",
       "name": "World clock",
-      "description": "For the dial. Shows the time here; turn to step through the time zones you typed, press to go back to the time here. In a zone the dial names its city, and says +1 or -1 when the date there is another than here. Or show your first three zones at once.",
+      "description": "For the dial. Shows the time here; turn to step through the time zones you typed, press to go back to the time here. In a zone the dial names its city, or the name you gave it, shows how many hours it is ahead or behind, and says +1 or -1 when the date there is another than here. Or show your first three zones at once.",
       "icon": "circle-dot",
       "inputs": [
         "press",
@@ -23,7 +23,7 @@
           "label": "Time zones, one a line",
           "type": "multiline",
           "default": "",
-          "help": "Type each zone by its name, e.g. Europe/Warsaw, America/New_York or Asia/Tokyo (search the web for \"list of tz database time zones\"). One a line, or with commas between them. Turning the dial steps through them; a press goes back to the time here. A name that is no zone is said on the dial for a few seconds."
+          "help": "Type a city, e.g. Tokyo or New York, or a zone by its name, e.g. Europe/Warsaw (search the web for \"list of tz database time zones\"). One a line, or with commas between them. To give one a name of your own, add it after =, e.g. Asia/Tokyo = Office (no commas in it). Turning the dial steps through them; a press goes back to the time here. A city or zone not found is said on the dial for a few seconds."
         },
         {
           "key": "face",

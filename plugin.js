@@ -33,8 +33,8 @@ const short = (s, n = 40) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 //
 // One zone at a time: the dial shows the time here, as a clock; turning steps through the zones
 // typed in the settings, in a circle that comes back to the time here, and a press goes back to
-// it at once. In a zone the face names its city, and says "+1" or "-1" when the date there is
-// another than here.
+// it at once. In a zone the face names its city (or the name typed for it), shows how many hours
+// it is ahead or behind ("+8 h"), and says "+1" or "-1" when the date there is another than here.
 // Three at once: the first three zones as a list. There turning sets the computer's volume and
 // a press plays or pauses its player, or they do nothing, as the settings say.
 // While the settings say that turning zooms or moves the background picture, it does that.
@@ -87,8 +87,8 @@ function dialPicture(context, { settings }) {
   const instant = new Date(faceNow());
   const hour12 = hour12Of(settings);
   const read = (zone) => {
-    const { time, date, days } = zones.at(instant, zone?.name ?? null, { hour12 });
-    return { time, date, label: zone?.label ?? "", ahead: zones.ahead(days) };
+    const { time, date, days, apart } = zones.at(instant, zone?.name ?? null, { hour12 });
+    return { time, date, label: zone?.label ?? "", ahead: zones.ahead(days), hours: zones.hours(apart) };
   };
   // with no zone typed there is no list to show: the time here, as a clock
   if (listFace(settings) && list.length) return draw.list(list.slice(0, 3).map(read));
@@ -131,10 +131,10 @@ function zonesNoted(context, settings) {
   debug(`dial ${context}: ${list.length} zone(s) to show, ${unknown.length} name(s) that are no zones`);
   if (!unknown.length) return;
   const name = short(draw.clean(unknown[0]));
-  logOnce(`no time zone is called "${name}": type it as Europe/Warsaw or Asia/Tokyo`);
+  logOnce(`no time zone or city is called "${name}": type a city, as Tokyo, or a zone, as Europe/Warsaw`);
   const more = unknown.length > 1 ? `, and ${unknown.length - 1} more` : "";
   // a long name breaks after its strokes
-  dialOverlay(context, () => draw.notice(`No time zone called ${name.replaceAll("/", "/ ")}${more}`), 5000);
+  dialOverlay(context, () => draw.notice(`No time zone or city called ${name.replaceAll("/", "/ ")}${more}`), 5000);
 }
 
 const around = (i, n) => ((i % n) + n) % n;

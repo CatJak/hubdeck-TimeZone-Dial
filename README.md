@@ -28,17 +28,21 @@ Then bind the dial to **World clock**, in the group **Time Zones**.
 
 ## The dial
 
-**Time zones.** Type each zone by its name, one a line: `Europe/Warsaw`, `America/New_York`,
-`Asia/Tokyo`. The names are those of the
-[tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). Daylight saving is
-followed in each zone. A name that is no zone is said on the dial for a few seconds, and left
+**Time zones.** Type a city, one a line: `Tokyo`, `New York`, `Mumbai`. Or a zone by its name,
+as the [tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) has it:
+`Europe/Warsaw`, `America/New_York`. The cities are those the tz database names its zones after,
+and about a hundred more big ones (`cities.js`). To give a zone a name of your own, add it after
+`=`: `Asia/Tokyo = Office`, `Mumbai = Team`; the name can't hold a comma. Daylight saving is
+followed in each zone. A city or zone not found is said on the dial for a few seconds, and left
 out.
 
 **One zone at a time.** The dial shows the time here. Turning steps through your zones, in a
 circle that comes back to the time here; a press goes back to it at once. In a zone the dial
-names its city, and shows `+1` or `-1` when the date there is another than here.
+names its city (or your name for it), shows how many hours it is ahead of or behind the time here
+under the date (`+8 h`, `-5 h`, `+5:30 h`), and `+1` or `-1` when the date there is another than
+here.
 
-**The first three zones at once.** A list of three times, each with its city. Here turning sets
+**The first three zones at once.** A list of three times, each with its city, the hours it is ahead or behind, and the day. Here turning sets
 the computer's volume and a press plays or pauses its player, or they do nothing, as you pick:
 
 | System | Volume | Play / pause |

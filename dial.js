@@ -243,27 +243,29 @@ function ring(v, { color = ACCENT, r = 104, wide = 10, track = TRACK } = {}) {
 
 /**
  * The clock: `time` and `date` as they read (zones.js), `second` of the minute for the thin ring
- * (left out: no ring, and the picture changes once a minute). In a zone: `label`, its city,
- * over the time, and `ahead` ("+1", "-1") when the date there is another than here.
+ * (left out: no ring, and the picture changes once a minute). In a zone: `label`, its city or
+ * the name typed for it, over the time, `ahead` ("+1", "-1") when the date there is another than
+ * here, and `hours` ("+8 h") under the date when its clock is another than here.
  */
-function clock({ time, date, second, label = "", ahead = "" }) {
+function clock({ time, date, second, label = "", ahead = "", hours = "" }) {
   const edge = second === undefined ? "" : ring(second / 60, { r: 113, wide: 4, track: TRACK_FAINT });
   const where = label ? line(78, 17, PICTURE ? FG : ACCENT_WORDS, label, { min: 12, margin: 20 }) : "";
-  return svg(edge + badge(ahead) + where + line(140, 66, FG, time, { min: 40, margin: 22 }) + line(174, 17, quiet(), date, { min: 13, margin: 24 }), undefined, backdrop());
+  return svg(edge + badge(ahead) + where + line(140, 66, FG, time, { min: 40, margin: 22 }) + line(174, 17, quiet(), date, { min: 13, margin: 24 }) + line(198, 15, quiet(), hours, { min: 12, margin: 24 }), undefined, backdrop());
 }
 
 /**
  * Up to three zones at once, a quiet list as HubDeck's weather lists its three days:
- * rows of { time, label, ahead }, each the time with its city under it.
+ * rows of { time, label, hours, ahead }, each the time with its city, the hours and the day under
+ * it ("Tokyo · +8 h · +1 day").
  */
 function list(rows) {
   rows = rows.slice(0, 3);
   const top = 126 - (rows.length - 1) * 26;
   let body = "";
-  rows.forEach(({ time, label, ahead }, i) => {
+  rows.forEach(({ time, label, hours, ahead }, i) => {
     const y = top + i * 52;
     body += line(y, 28, FG, time, { min: 18, margin: 14 });
-    body += line(y + 18, 13, quiet(), [label, ahead].filter(Boolean).join(" · "), { min: 11, margin: 14 });
+    body += line(y + 18, 13, quiet(), [label, hours, ahead && `${ahead} ${Math.abs(Number(ahead)) === 1 ? "day" : "days"}`].filter(Boolean).join(" · "), { min: 11, margin: 14 });
   });
   return svg(body, undefined, backdrop());
 }

@@ -123,6 +123,14 @@ function clockReads(tz, asked) {
   return JSON.parse(ran.stdout);
 }
 
+/** As clockReads, the hours ahead or behind as the dial shows them ("+8 h"). */
+function apartReads(tz, asked) {
+  const script = `const z = require(${JSON.stringify(join(root, "zones.js"))}); console.log(JSON.stringify(${JSON.stringify(asked)}.map(([t, zone]) => z.hours(z.at(new Date(t), zone).apart))));`;
+  const ran = spawnSync(process.execPath, ["-e", script], { env: { ...process.env, TZ: tz }, encoding: "utf8" });
+  assert.equal(ran.status, 0, ran.stderr);
+  return JSON.parse(ran.stdout);
+}
+
 // ---- pictures for the dial's background ----
 function pngFile(w, h, depth, type, rows) {
   const chunk = (type, data) => {
@@ -441,24 +449,49 @@ try {
     assert.equal(zones.parse([...Array(80)].map((_, i) => `Etc/GMT+${i % 12}, Etc/GMT-${i % 14}`).join("\n")).zones.length, 26, "the same zones over and over count once");
     assert.deepEqual([zones.ahead(1), zones.ahead(-1), zones.ahead(2), zones.ahead(0)], ["+1", "-1", "+2", ""]);
   });
+  await step("a city instead of a zone's name, and a name of your own after =", () => {
+    const zones = require("../zones.js");
+    const cities = require("../cities.js");
+    assert.deepEqual(zones.parse("tokyo\nNEW YORK, new-york\nBeijing = Office\nSão Paulo; st. petersburg\nMumbai = Team, Asia/Tokyo = Office\nKyiv\nWashington DC\nPortland\n= Lonely\nTokyo =\nAsia/Tokyo"), {
+      zones: [
+        { name: "Asia/Tokyo", label: "Tokyo" },
+        { name: "America/New_York", label: "New York" },
+        { name: "Asia/Shanghai", label: "Office" },
+        { name: "America/Sao_Paulo", label: "Sao Paulo" },
+        { name: "Europe/Moscow", label: "St Petersburg" },
+        { name: "Asia/Kolkata", label: "Team" },
+        { name: "Asia/Tokyo", label: "Office" }, // the same zone under another name is another line
+        { name: "Europe/Kyiv", label: "Kyiv" },
+        { name: "America/New_York", label: "Washington DC" },
+      ],
+      unknown: ["Portland", "= Lonely"],
+    });
+    // every city of the table is found, in the zone it is written with, which Intl knows
+    for (const [city, zone] of Object.entries(cities)) assert.deepEqual(zones.parse(city.toUpperCase()).zones, [{ name: zone, label: city }], city);
+    assert.ok(Object.keys(cities).length >= 90, "about a hundred big cities");
+    assert.deepEqual([60, -300, 345, -570, 0, 1500, -1500].map(zones.hours), ["+1 h", "-5 h", "+5:45 h", "-9:30 h", "", "+25 h", "-25 h"]);
+    // how far apart two clocks are follows daylight saving in both: New York from Warsaw, round
+    // the three weeks in March when one has changed and the other not; Sydney, whose year runs the other way
+    assert.deepEqual(apartReads("Europe/Warsaw", [["2026-03-08T06:59:59Z", "America/New_York"], ["2026-03-08T07:00:00Z", "America/New_York"], ["2026-03-29T00:59:59Z", "America/New_York"], ["2026-03-29T01:00:00Z", "America/New_York"], ["2026-01-15T12:00:00Z", "Australia/Sydney"], ["2026-07-15T12:00:00Z", "Australia/Sydney"], ["2026-07-15T12:00:00Z", "Asia/Kathmandu"], ["2026-07-15T12:00:00Z", "Europe/Berlin"]]), ["-6 h", "-5 h", "-5 h", "-6 h", "+10 h", "+8 h", "+3:45 h", ""]);
+  });
   await step("the dial at a daylight-saving change and across the date line, as HubDeck is sent it", async () => {
     // a minute before Warsaw's clocks go forward, on a computer in UTC
     await start("2026-03-29T00:59:40Z", "UTC", { dial: ["dial", { zones: "Europe/Warsaw\nAmerica/New_York" }] });
     await reads("dial", ["0:59", "Sunday 29 Mar"], "the time here");
     turn("dial", 1);
-    await reads("dial", ["Warsaw", "1:59", "Sunday 29 Mar"], "Warsaw, still on winter time");
+    await reads("dial", ["Warsaw", "1:59", "Sunday 29 Mar", "+1 h"], "Warsaw, still on winter time");
     turn("dial", 1);
-    await reads("dial", ["-1", "New York", "20:59", "Saturday 28 Mar"], "New York, on summer time for three weeks already");
+    await reads("dial", ["-1", "New York", "20:59", "Saturday 28 Mar", "-4 h"], "New York, on summer time for three weeks already");
     // and the minute they do
     await start("2026-03-29T01:00:00Z", "UTC", { dial: ["dial", { zones: "Europe/Warsaw", face: "three" }] });
-    await reads("dial", ["3:00", "Warsaw"], "Warsaw, on summer time");
+    await reads("dial", ["3:00", "Warsaw · +2 h"], "Warsaw, on summer time");
     // at one end of the date line, looking at the other
     await start(NOW, "Pacific/Pago_Pago", { dial: ["dial", { zones: "Pacific/Kiritimati", clock: "12" }] });
     await reads("dial", ["11:30 pm", "Sunday 13 Dec"], "the time here, in Pago Pago");
     turn("dial", 1);
-    await reads("dial", ["+2", "Kiritimati", "12:30 am", "Tuesday 15 Dec"], "two days ahead");
+    await reads("dial", ["+2", "Kiritimati", "12:30 am", "Tuesday 15 Dec", "+25 h"], "two days ahead");
     await start(NOW, "Pacific/Kiritimati", { dial: ["dial", { zones: "Pacific/Pago_Pago", face: "three" }] });
-    await reads("dial", ["23:30", "Pago Pago · -2"], "two days behind, in the list");
+    await reads("dial", ["23:30", "Pago Pago · -25 h · -2 days"], "two days behind, in the list");
   });
 
   await step("left to itself the plugin goes by the computer's clock: the ring moves on every second", async () => {
@@ -489,33 +522,48 @@ try {
   });
   await step("turning steps through the zones, in a circle that comes back to the time here", async () => {
     turn("dial", 1);
-    await reads("dial", ["Tokyo", "19:30", "Monday 14 Dec"], "the first zone");
+    await reads("dial", ["Tokyo", "19:30", "Monday 14 Dec", "+8 h"], "the first zone");
     turn("dial", 1);
-    await reads("dial", ["New York", "5:30", "Monday 14 Dec"], "the second");
+    await reads("dial", ["New York", "5:30", "Monday 14 Dec", "-6 h"], "the second");
     turn("dial", 1);
-    await reads("dial", ["+1", "Kiritimati", "0:30", "Tuesday 15 Dec"], "tomorrow there");
+    await reads("dial", ["+1", "Kiritimati", "0:30", "Tuesday 15 Dec", "+13 h"], "tomorrow there");
     turn("dial", 1);
-    await reads("dial", ["-1", "Pago Pago", "23:30", "Sunday 13 Dec"], "yesterday there");
+    await reads("dial", ["-1", "Pago Pago", "23:30", "Sunday 13 Dec", "-12 h"], "yesterday there");
     turn("dial", 3); // a quick turn of three ticks in one message is one step
-    await reads("dial", ["Kathmandu", "16:15", "Monday 14 Dec"], "the last");
+    await reads("dial", ["Kathmandu", "16:15", "Monday 14 Dec", "+4:45 h"], "the last");
     turn("dial", 1);
     await reads("dial", HERE, "round to the time here");
     turn("dial", -1);
-    await reads("dial", ["Kathmandu", "16:15", "Monday 14 Dec"], "and back the other way");
+    await reads("dial", ["Kathmandu", "16:15", "Monday 14 Dec", "+4:45 h"], "and back the other way");
     turn("dial", -1);
-    await reads("dial", ["-1", "Pago Pago", "23:30", "Sunday 13 Dec"], "one more back");
+    await reads("dial", ["-1", "Pago Pago", "23:30", "Sunday 13 Dec", "-12 h"], "one more back");
+  });
+  await step("cities and names of your own on the dial; a zone whose clock is the same as here shows no hours", async () => {
+    settle("dial", { zones: "Beijing = Office\nmumbai\nSão Paulo\nBerlin" });
+    turn("dial", 1);
+    await reads("dial", ["Office", "18:30", "Monday 14 Dec", "+7 h"], "Beijing, by the name typed for it");
+    turn("dial", 1);
+    await reads("dial", ["Mumbai", "16:00", "Monday 14 Dec", "+4:30 h"], "a city typed in small letters");
+    turn("dial", 1);
+    await reads("dial", ["Sao Paulo", "7:30", "Monday 14 Dec", "-4 h"], "a city typed with its accent");
+    turn("dial", 1);
+    await reads("dial", ["Berlin", "11:30", "Monday 14 Dec"], "the same clock as here: no hours");
+    settle("dial", { face: "three" });
+    await reads("dial", ["18:30", "Office · +7 h", "16:00", "Mumbai · +4:30 h", "7:30", "Sao Paulo · -4 h"], "the list");
+    settle("dial", { face: "one", zones: ZONES });
+    await reads("dial", HERE, "the five zones again");
   });
   await step("a press goes back to the time here; on a dial with gestures too, where it comes as a keyUp alone", async () => {
     press("dial");
     await reads("dial", HERE, "after a press");
     press("dial"); // already there: it stays
     turn("dial", 1);
-    await reads("dial", ["Tokyo", "19:30", "Monday 14 Dec"], "one step on from the time here, not two");
+    await reads("dial", ["Tokyo", "19:30", "Monday 14 Dec", "+8 h"], "one step on from the time here, not two");
     press("dial");
     await reads("dial", HERE, "after a press");
     await reads("h2/dial", ["11:30 am", "Monday 14 Dec"], "the other dial, on a 12-hour clock");
     turn("h2/dial", 1);
-    await reads("h2/dial", ["Tokyo", "7:30 pm", "Monday 14 Dec"], "its zone");
+    await reads("h2/dial", ["Tokyo", "7:30 pm", "Monday 14 Dec", "+8 h"], "its zone");
     press("h2/dial");
     await reads("h2/dial", ["11:30 am", "Monday 14 Dec"], "after a keyUp alone");
     await reads("dial", HERE, "the first dial is left alone");
@@ -526,12 +574,12 @@ try {
     turn("dial", 3);
     turn("dial", 1);
     turn("dial", 1);
-    await reads("dial", ["+1", "Kiritimati", "12:30 am", "Tuesday 15 Dec"], "half past midnight, 12-hour");
+    await reads("dial", ["+1", "Kiritimati", "12:30 am", "Tuesday 15 Dec", "+13 h"], "half past midnight, 12-hour");
     settle("dial", { clock: "24" });
     await reads("dial", HERE, "24-hour; new settings start from the time here");
     turn("dial", -1);
     turn("dial", -1);
-    await reads("dial", ["-1", "Pago Pago", "23:30", "Sunday 13 Dec"], "24-hour in a zone");
+    await reads("dial", ["-1", "Pago Pago", "23:30", "Sunday 13 Dec", "-12 h"], "24-hour in a zone");
     settle("dial", { clock: "auto" });
     await reads("dial", HERE, "as the system: Britain's 24 hours");
   });
@@ -544,13 +592,13 @@ try {
     await until(() => /r="113"/.test(images.dial), "the ring to come back");
   });
   await step("a name that is no zone is said on the dial and in HubDeck's log, once, and left out of the turning", async () => {
-    const said = () => logs.filter((l) => l.includes("no time zone is called")).length;
+    const said = () => logs.filter((l) => l.includes("no time zone or city is called")).length;
     settle("dial", { zones: "Asia/Tokyo\nEurope/Warsw\nMars/Olympus" });
-    await shows("dial", "a name that is no zone", "No time zone", "Europe/", "Warsw", "1 more");
-    assert.ok(logs.some((l) => l.includes('no time zone is called "Europe/Warsw"')), "said in HubDeck's log");
+    await shows("dial", "a name that is no zone", "No time zone or city", "Europe/", "Warsw", "1 more");
+    assert.ok(logs.some((l) => l.includes('no time zone or city is called "Europe/Warsw"')), "said in HubDeck's log");
     await until(() => JSON.stringify(texts("dial")) === JSON.stringify(HERE), "the clock to come back", 7000);
     turn("dial", 1);
-    await reads("dial", ["Tokyo", "19:30", "Monday 14 Dec"], "the zone that is one");
+    await reads("dial", ["Tokyo", "19:30", "Monday 14 Dec", "+8 h"], "the zone that is one");
     turn("dial", 1);
     await reads("dial", HERE, "round already: the two others are left out");
     // the dial comes on screen again with the same settings: not said again
@@ -559,12 +607,12 @@ try {
     assert.deepEqual([texts("dial"), said()], [HERE, 1], "said once");
     // put right but for one, which is another than before: said
     settle("dial", { zones: "Asia/Tokyo, Mars/Olympus" });
-    await shows("dial", "another name that is no zone", "No time zone", "Mars/", "Olympus");
+    await shows("dial", "another name that is no zone", "No time zone or city", "Mars/", "Olympus");
     assert.ok(!images.dial.includes("more"), "one name only");
     assert.equal(said(), 2);
     // a name too long for the screen is cut, not drawn over its edge
     settle("dial", { zones: `Nowhere/${"x".repeat(300)}` });
-    await shows("dial", "a very long name", "No time zone", "Nowhere/", "…");
+    await shows("dial", "a very long name", "No time zone or city", "Nowhere/", "…");
     assert.ok(texts("dial").every((t) => t.length < 40), `cut to the screen: ${JSON.stringify(texts("dial"))}`);
     settle("dial", { zones: ZONES });
     await reads("dial", HERE, "all zones again: nothing to say");
@@ -582,7 +630,7 @@ try {
     for (const [background] of param("background").options) assert.ok(Object.hasOwn(draw.BACKGROUNDS, background), background);
     settle("dial", { font: "noto-serif", color: "teal", intensity: "vivid", background: "navy" });
     turn("dial", 1);
-    await reads("dial", ["Tokyo", "19:30", "Monday 14 Dec"], "a zone, in the new look");
+    await reads("dial", ["Tokyo", "19:30", "Monday 14 Dec", "+8 h"], "a zone, in the new look");
     assert.match(images.dial, /font-family="Noto Serif, IBM Plex Sans"/);
     assert.ok(!images.dial.includes('font-family="IBM Plex Sans"'), "every word in the font picked");
     assert.match(images.dial, /stroke="#14b8a6"/, "the ring in vivid teal");
@@ -590,20 +638,20 @@ try {
     assert.match(images.dial, /stop-color="#14213d"/, "on navy");
     turn("dial", 2);
     turn("dial", 1);
-    await reads("dial", ["+1", "Kiritimati", "0:30", "Tuesday 15 Dec"], "a zone a day ahead");
+    await reads("dial", ["+1", "Kiritimati", "0:30", "Tuesday 15 Dec", "+13 h"], "a zone a day ahead");
     assert.match(images.dial, /<rect x="\d+" y="16" width="\d+" height="24" rx="12" fill="#14b8a6"\/>/, "the badge in the dial's colour");
     settle("dial", { font: "plex", color: "purple", intensity: "pastel", background: "purple" });
     await reads("dial", HERE, "the dial's own look again");
   });
 
   // ---- three zones at once ----
-  const LIST = ["19:30", "Tokyo", "5:30", "New York", "0:30", "Kiritimati · +1"];
+  const LIST = ["19:30", "Tokyo · +8 h", "5:30", "New York · -6 h", "0:30", "Kiritimati · +13 h · +1 day"];
   await step("the first three zones at once, each with its city and the day it is there", async () => {
     settle("dial", { face: "three" });
     await reads("dial", LIST, "the first three of five");
     assert.ok(!/r="113"/.test(images.dial), "no seconds ring round the list");
     settle("dial", { clock: "12", zones: "Pacific/Pago_Pago, Asia/Kathmandu" });
-    await reads("dial", ["11:30 pm", "Pago Pago · -1", "4:15 pm", "Kathmandu"], "two zones, 12-hour");
+    await reads("dial", ["11:30 pm", "Pago Pago · -12 h · -1 day", "4:15 pm", "Kathmandu · +4:45 h"], "two zones, 12-hour");
     settle("dial", { clock: "24", zones: "" });
     await reads("dial", HERE, "no zone typed: the time here, as a clock");
     settle("dial", { zones: ZONES });
@@ -714,11 +762,11 @@ try {
   });
   await step("the picture is behind a zone's clock and behind the list too; set to, turning there zooms it and leaves the volume alone", async () => {
     turn("p3/dial", 1);
-    await reads("p3/dial", ["Tokyo", "19:30", "Monday 14 Dec"], "a zone");
+    await reads("p3/dial", ["Tokyo", "19:30", "Monday 14 Dec", "+8 h"], "a zone");
     await sits("p3/dial", { kind: "png", width: 360, dark: 0.5 }, "behind a zone");
     assert.match(images["p3/dial"], /fill="#f2f0f7"[^>]*>Tokyo</, "the zone's name in white over a picture");
     settle("p3/dial", { face: "three" });
-    await reads("p3/dial", ["19:30", "Tokyo"], "the list");
+    await reads("p3/dial", ["19:30", "Tokyo · +8 h"], "the list");
     await sits("p3/dial", { kind: "png", width: 360, dark: 0.5 }, "behind the list");
     settle("p3/dial", { adjust: "zoom" });
     turn("p3/dial", 1);
