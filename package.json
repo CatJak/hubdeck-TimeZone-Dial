@@ -5,7 +5,7 @@
   "scripts": {
     "test": "node test/e2e.mjs"
   },
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "devDependencies": {
     "ws": "^8.23.2"
   },

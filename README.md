@@ -100,3 +100,7 @@ npm test
 The bench needs Linux, Node 22 and, for its video steps, ffmpeg. It starts the plugin against a
 fake HubDeck with a clock that stands still, so daylight-saving changes and the date line are
 checked to the minute.
+
+## License
+
+GPL-3.0-only. See `LICENSE`.
