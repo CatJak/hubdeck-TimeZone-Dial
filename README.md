@@ -1,0 +1,88 @@
+# Time Zones for HubDeck
+
+A [HubDeck](https://github.com/Przemotar/hubdeck) plugin that makes the round dial a world clock.
+The dial shows the time here; turn it to step through the time zones you typed, press it to come
+back. Or it shows your first three zones at once.
+
+Made for HubDeck 0.2.5.
+
+## Install
+
+Clone this repository into HubDeck's plugins folder and restart HubDeck. On Linux:
+
+```bash
+git clone https://github.com/CatJak/hubdeck-TimeZone-Dial ~/.local/share/dev.hubdeck.app/plugins/timezones
+```
+
+On Windows the plugins folder is `%APPDATA%\dev.hubdeck.app\plugins\`, on macOS
+`~/Library/Application Support/dev.hubdeck.app/plugins/`.
+
+Then bind the dial to **World clock**, in the group **Time Zones**.
+
+## What you need
+
+- **Node 22 or later.** No npm packages are needed to run the plugin.
+- **ffmpeg**, only for a video as the background picture. Without it everything else works, and
+  the dial says that a video needs it.
+- For the volume and play/pause of the three-zone face, what your system has for it; see below.
+
+## The dial
+
+**Time zones.** Type each zone by its name, one a line: `Europe/Warsaw`, `America/New_York`,
+`Asia/Tokyo`. The names are those of the
+[tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). Daylight saving is
+followed in each zone. A name that is no zone is said on the dial for a few seconds, and left
+out.
+
+**One zone at a time.** The dial shows the time here. Turning steps through your zones, in a
+circle that comes back to the time here; a press goes back to it at once. In a zone the dial
+names its city, and shows `+1` or `-1` when the date there is another than here.
+
+**The first three zones at once.** A list of three times, each with its city. Here turning sets
+the computer's volume and a press plays or pauses its player, or they do nothing, as you pick:
+
+| System | Volume | Play / pause |
+|---|---|---|
+| Linux | `wpctl` (PipeWire) | `busctl`, to the player that plays (MPRIS) |
+| macOS | `osascript` | `osascript`, to Spotify or Music; macOS asks once to allow it |
+| Windows | PowerShell presses the volume keys | PowerShell presses the play/pause key |
+
+On Windows the dial shows no volume ring: Windows shows its own.
+
+**The look.** A 12-hour or 24-hour clock, or as the system has it; the font, the colour and its
+intensity, the background. A background picture by its full path: a PNG, JPEG, GIF or WebP, or a
+video (MP4, MOV, WebM, MKV) through ffmpeg; it can be darkened. With "Picture: turning the dial"
+set to zoom or move, turning does that instead, and it is remembered for that picture. With
+motion on, the clock's ring counts seconds and a GIF or video plays.
+
+## Tested, and not
+
+The bench runs on Linux, against a fake HubDeck. The macOS and Windows commands for the volume
+and play/pause have not been run on those systems: the bench only checks which commands are
+sent. If one does not work for you, please open an issue with HubDeck's log.
+
+## If something doesn't work
+
+Make an empty file named `debug` (or `debug.txt`) in the plugin's folder. The plugin then writes
+what HubDeck sends it and what it does to `debug.log` there, and to HubDeck's log, with a line
+on its memory every ten minutes. It holds no zone names and no file names. Delete the file to
+stop.
+
+## Privacy
+
+The plugin uses no network. It reads the picture you name, and writes `pictures.json` (how each
+picture was zoomed and moved) and the debug log in its own folder.
+
+## Development
+
+```bash
+npm install
+```
+
+```bash
+npm test
+```
+
+The bench needs Linux, Node 22 and, for its video steps, ffmpeg. It starts the plugin against a
+fake HubDeck with a clock that stands still, so daylight-saving changes and the date line are
+checked to the minute.

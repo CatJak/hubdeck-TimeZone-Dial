@@ -1,0 +1,15 @@
+#!/bin/sh
+# Stand-in for busctl in the tests: no bus anywhere. It answers as a session bus with the
+# players named in the file $FAKE_PLAYERS would (name=Playing or name=Paused, with spaces between them),
+# and writes each PlayPause it is asked for to $FAKE_BUSCTL_LOG.
+case "$*" in
+  *ListNames*)
+    names='"org.freedesktop.DBus"'
+    for p in $(cat "${FAKE_PLAYERS:?}" 2>/dev/null); do names="$names,\"org.mpris.MediaPlayer2.${p%%=*}\""; done
+    echo "{\"type\":\"as\",\"data\":[[$names]]}" ;;
+  *get-property*PlaybackStatus*)
+    for p in $(cat "${FAKE_PLAYERS:?}" 2>/dev/null); do
+      case "$*" in *"MediaPlayer2.${p%%=*} "*) echo "{\"type\":\"s\",\"data\":\"${p#*=}\"}" ;; esac
+    done ;;
+  *PlayPause*) echo "$3" >> "${FAKE_BUSCTL_LOG:?}" ;;
+esac

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stand-in for wpctl in the tests: keeps the volume (0..1) in $FAKE_WPCTL_STATE.
+f="${FAKE_WPCTL_STATE:?}"; [ -f "$f" ] || echo 0.40 > "$f"
+[ -f "$f.broken" ] && { echo "no sound here" >&2; exit 1; }
+case "$1" in
+  set-volume) step="$5"; n="${step%%%*}"; sign="${step#"$n%"}"
+    awk -v v="$(cat "$f")" -v n="$n" -v s="$sign" 'BEGIN{ v += (s=="+" ? n : -n)/100; if (v>1) v=1; if (v<0) v=0; printf "%.2f\n", v }' > "$f.new" && mv "$f.new" "$f" ;;
+  get-volume) echo "Volume: $(cat "$f")" ;;
+esac

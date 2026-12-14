@@ -1,0 +1,8 @@
+#!/bin/sh
+# The computer's own ffmpeg, which the plugin runs to play a video. But for a video named
+# slow.mp4: its squares never come, as those of a video too heavy to read in time would not.
+case "$*" in
+  *slow.mp4*mjpeg*) exec sleep 60 ;;
+esac
+PATH=${PATH#*:}
+exec ffmpeg "$@"

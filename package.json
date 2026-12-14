@@ -1,0 +1,16 @@
+{
+  "name": "hubdeck-timezone-dial",
+  "version": "0.1.0",
+  "description": "HubDeck plugin: a world clock on the dial",
+  "scripts": {
+    "test": "node test/e2e.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "ws": "^8.23.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  }
+}
