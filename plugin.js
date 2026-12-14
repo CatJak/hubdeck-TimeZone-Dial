@@ -9,6 +9,7 @@
 
 const { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } = require("node:fs");
 const { readFile, stat } = require("node:fs/promises");
+const { createHash } = require("node:crypto");
 const { homedir } = require("node:os");
 const path = require("node:path");
 const { fileURLToPath } = require("node:url");
@@ -35,13 +36,22 @@ const short = (s, n = 40) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 // typed in the settings, in a circle that comes back to the time here, and a press goes back to
 // it at once. In a zone the face names its city (or the name typed for it), shows how many hours
 // it is ahead or behind ("+8 h"), and says "+1" or "-1" when the date there is another than here.
-// Three at once: the first three zones as a list. There turning sets the computer's volume and
-// a press plays or pauses its player, or they do nothing, as the settings say.
+// Three at once: the first three zones as a list. There turning sets the computer's volume, or
+// moves all three clocks from now to plan a meeting, and a press plays or pauses its player, or
+// they do nothing, as the settings say. Moved clocks go back to now at a press, or on their own
+// a minute after the last turn.
+// A zone where it is night (by default 22:00 to 7:00 there) has a moon. The hours can be shown
+// from here ("+8 h") or from UTC ("UTC+9"). The zone each dial was on is remembered in
+// dials.json, by its place in the list, and shown again when HubDeck starts the plugin again.
 // While the settings say that turning zooms or moves the background picture, it does that.
 
 /** How often the dial is looked at again: the clock's ring counts seconds at this pace. */
 const DIAL_EVERY = 200;
-/** context -> { at, overlay: { uri, until }, framing: { what, until } }; `at`: 0 the time here, n the n-th zone */
+/**
+ * context -> { at, overlay: { uri, until }, framing: { what, until }, moved, movedAt }; `at`: 0
+ * the time here, n the n-th zone; `moved`: minutes the list's clocks are moved from now, and when
+ * they last were (Date.now()).
+ */
 const dials = new Map();
 /** context -> the picture last sent */
 const dialShown = new Map();
@@ -54,7 +64,7 @@ const FIXED = Date.parse(process.env.TZD_NOW ?? "");
 const faceNow = () => (Number.isFinite(FIXED) ? FIXED : Date.now());
 
 function dialOf(context) {
-  if (!dials.has(context)) dials.set(context, { at: 0, overlay: null, framing: null });
+  if (!dials.has(context)) dials.set(context, { at: 0, overlay: null, framing: null, moved: 0, movedAt: 0 });
   return dials.get(context);
 }
 
@@ -62,6 +72,19 @@ const moves = (settings) => (settings?.motion ?? "yes") !== "no";
 const hour12Of = (settings) => (settings?.clock === "12" ? true : settings?.clock === "24" ? false : undefined);
 /** The settings ask for the first three zones at once. */
 const listFace = (settings) => settings?.face === "three";
+
+/** One tick of "Move the clocks", in minutes; the most they go either way; how long they stay moved. */
+const MOVE_BY = 30;
+const MOVE_MOST = 7 * 24 * 60;
+const MOVED_LASTS = Number(process.env.TZD_MOVED_LASTS) || 60_000;
+/** The night as the settings have it: [from, until] hours, or null when it is not shown. */
+function nightOf(settings) {
+  const from = Number(settings?.nightFrom ?? "22");
+  const until = Number(settings?.nightUntil ?? "7");
+  const hour = (h) => Number.isInteger(h) && h >= 0 && h <= 23;
+  return settings?.nightFrom === "off" || !hour(from) || !hour(until) ? null : [from, until];
+}
+const utcHours = (settings) => settings?.hours === "utc";
 
 /** What was typed -> zones.parse() of it: the dial asks five times a second. */
 const parsed = new Map();
@@ -84,14 +107,19 @@ function dialPicture(context, { settings }) {
   // the picture being zoomed or moved: shown as it sits, for a moment after the last turn
   if (d.framing && d.framing.until > now) return draw.framing(d.framing.what);
   const { zones: list } = zonesOf(settings);
-  const instant = new Date(faceNow());
+  if (d.moved && now - d.movedAt >= MOVED_LASTS) d.moved = 0; // left alone: back to now
+  const moved = listFace(settings) ? d.moved : 0;
+  const instant = new Date(faceNow() + moved * 60_000);
   const hour12 = hour12Of(settings);
+  const night = nightOf(settings);
   const read = (zone) => {
-    const { time, date, days, apart } = zones.at(instant, zone?.name ?? null, { hour12 });
-    return { time, date, label: zone?.label ?? "", ahead: zones.ahead(days), hours: zones.hours(apart) };
+    const { time, date, days, apart, offset, hour } = zones.at(instant, zone?.name ?? null, { hour12 });
+    const hours = utcHours(settings) ? zones.utc(offset) : zones.hours(apart);
+    const label = zone?.label ?? String(settings?.here ?? "").trim();
+    return { time, date, label, ahead: zones.ahead(days), hours, night: !!zone && !!night && zones.night(hour, ...night) };
   };
   // with no zone typed there is no list to show: the time here, as a clock
-  if (listFace(settings) && list.length) return draw.list(list.slice(0, 3).map(read));
+  if (listFace(settings) && list.length) return draw.list(list.slice(0, 3).map(read), zones.hours(moved));
   d.at = Math.min(d.at, list.length);
   return draw.clock({ ...read(d.at ? list[d.at - 1] : null), second: moves(settings) ? instant.getUTCSeconds() : undefined });
 }
@@ -154,12 +182,20 @@ async function dialTurned(context, { settings }, ticks) {
   // the picture is being set up: turning zooms or moves it
   if (ADJUSTS.includes(settings?.adjust)) return adjustPicture(context, d, settings, ticks);
   if (listFace(settings)) {
-    if ((settings?.turn ?? "volume") === "volume") return systemVolume(context, ticks);
+    const turn = settings?.turn ?? "volume";
+    if (turn === "volume") return systemVolume(context, ticks);
+    if (turn === "move" && zonesOf(settings).zones.length) {
+      // each tick counts: a quick turn moves the clocks further
+      d.moved = Math.min(MOVE_MOST, Math.max(-MOVE_MOST, d.moved + (Math.trunc(Number(ticks)) || 0) * MOVE_BY));
+      d.movedAt = Date.now();
+      renderDial(context);
+    }
     return;
   }
   const { zones: list } = zonesOf(settings);
   if (!list.length) return; // only the time here to show
   d.at = around(Math.min(d.at, list.length) + Math.sign(ticks), list.length + 1);
+  remember(context, settings, d.at);
   renderDial(context);
 }
 
@@ -177,6 +213,11 @@ async function dialPressed(context, { settings }) {
   dress(settings);
   if (!listFace(settings)) {
     d.at = 0; // back to the time here
+    remember(context, settings, 0);
+    return renderDial(context);
+  }
+  if (d.moved) {
+    d.moved = 0; // moved clocks: back to now
     return renderDial(context);
   }
   if ((settings?.press ?? "playpause") !== "playpause") return;
@@ -212,6 +253,57 @@ async function systemVolume(context, ticks) {
   } finally {
     volumeBusy = false;
   }
+}
+
+// ---------- the zone each dial was on ----------
+//
+// Kept in dials.json: for each dial, the place in its list of the zone it was on, and a
+// fingerprint of the zones typed, so a list changed since is not read with an old place. No
+// zone names. Read when the plugin starts; a dial's first look after that starts there.
+
+const DIALS_FILE = path.join(STATE_DIR, "dials.json");
+const DIALS_KEPT = 50;
+/** context -> { at, zones: fingerprint } */
+let remembered = {};
+try {
+  const saved = JSON.parse(readFileSync(DIALS_FILE, "utf8"));
+  for (const [context, r] of Object.entries(saved)) if (Number.isInteger(r?.at) && r.at >= 0 && typeof r?.zones === "string") remembered[context] = { at: r.at, zones: r.zones };
+} catch {
+  // none yet
+}
+/** Dials that have been on screen since the plugin started: only their first look starts where they were. */
+const dialsSeen = new Set();
+const fingerprint = (settings) => createHash("sha256").update(String(settings?.zones ?? "")).digest("hex").slice(0, 16);
+
+let dialsTimer = null;
+function saveDials() {
+  clearTimeout(dialsTimer);
+  dialsTimer = null;
+  try {
+    writeFileSync(DIALS_FILE, JSON.stringify(remembered, null, 2));
+  } catch (e) {
+    logOnce(`cannot save the zone the dial is on: ${e.message}`);
+  }
+}
+
+function remember(context, settings, at) {
+  const r = { at, zones: fingerprint(settings) };
+  if (remembered[context]?.at === r.at && remembered[context]?.zones === r.zones) return;
+  delete remembered[context]; // the dial turned last is kept longest
+  remembered[context] = r;
+  for (const old of Object.keys(remembered).slice(0, -DIALS_KEPT)) delete remembered[old];
+  dialsTimer ??= setTimeout(saveDials, 600); // one write for a run of turns
+}
+
+/** The dial's first look since the plugin started: at the zone it was on, if its zones are as they were. */
+function startWhereLeft(context, settings) {
+  if (dialsSeen.has(context)) return;
+  if (dialsSeen.size >= 500) dialsSeen.clear();
+  dialsSeen.add(context);
+  const r = remembered[context];
+  if (!r || r.zones !== fingerprint(settings) || r.at > zonesOf(settings).zones.length) return;
+  dialOf(context).at = r.at;
+  debug(`dial ${context}: starts at zone ${r.at}, where it was left`);
 }
 
 // ---------- the dial's background picture ----------
@@ -584,8 +676,8 @@ function debug(message) {
 }
 
 /** The dial's settings that are choices, not texts; of the texts only whether they are filled in. */
-const CHOICES = ["face", "turn", "press", "clock", "motion", "font", "color", "intensity", "background", "darken", "adjust"];
-const TEXTS = ["zones", "picture"];
+const CHOICES = ["face", "turn", "press", "clock", "hours", "nightFrom", "nightUntil", "motion", "font", "color", "intensity", "background", "darken", "adjust"];
+const TEXTS = ["zones", "here", "picture"];
 function debugSettings(settings) {
   const s = settings ?? {};
   const choices = CHOICES.filter((k) => s[k] !== undefined).map((k) => `${k}=${String(s[k]).slice(0, 20)}`);
@@ -599,7 +691,7 @@ function debugDial(context, settings) {
   const d = dials.get(context);
   if (!d) return "no state yet";
   const { zones: list, unknown } = zonesOf(settings);
-  return `face=${listFace(settings) ? "three" : "one"} at=${d.at} zones=${list.length} unknown=${unknown.length} overlay=${d.overlay && d.overlay.until > Date.now() ? "yes" : "no"}`;
+  return `face=${listFace(settings) ? "three" : "one"} at=${d.at} zones=${list.length} unknown=${unknown.length} moved=${d.moved} overlay=${d.overlay && d.overlay.until > Date.now() ? "yes" : "no"}`;
 }
 
 /** While the log is on, what ends the plugin is put on record. */
@@ -747,6 +839,7 @@ ws.onmessage = ({ data }) => {
       dialShown.delete(m.context);
       if (DEBUG && dials.has(m.context)) debug(`dial ${m.context}: willAppear forgets its state (was: ${debugDial(m.context, m.settings)})`);
       dials.delete(m.context); // settings changed: start from the time here
+      startWhereLeft(m.context, m.settings); // but where it was left, when the plugin has just started
       renderDial(m.context);
       zonesNoted(m.context, m.settings);
       break;
@@ -789,5 +882,6 @@ ws.onmessage = ({ data }) => {
 // HubDeck closed the connection: quit, it starts the plugin again next time
 ws.onclose = () => {
   if (framingsTimer) saveFramings();
+  if (dialsTimer) saveDials();
   process.exit(0);
 };

@@ -40,10 +40,19 @@ out.
 circle that comes back to the time here; a press goes back to it at once. In a zone the dial
 names its city (or your name for it), shows how many hours it is ahead of or behind the time here
 under the date (`+8 h`, `-5 h`, `+5:30 h`), and `+1` or `-1` when the date there is another than
-here.
+here. The time here can have a name of your own over it ("Name for the time here", e.g. `Home`).
+After HubDeck restarts, the dial opens on the zone it was left on, if your zones are as they were.
+
+**Night there.** A zone where it is night shows a small moon: by default from 22:00 to 7:00
+there. Pick the hours, or no moon, in the settings.
+
+**Hours shown.** Ahead or behind the time here (`+8 h`), or from UTC (`UTC+9`), as you pick.
 
 **The first three zones at once.** A list of three times, each with its city, the hours it is ahead or behind, and the day. Here turning sets
-the computer's volume and a press plays or pauses its player, or they do nothing, as you pick:
+the computer's volume, or moves all three clocks to plan a meeting, and a press plays or pauses
+its player, or they do nothing, as you pick. Moving the clocks goes by half an hour a step, with
+how far they are moved at the top (`+2:30 h`); a press, or a minute without turning, brings them
+back to now. The volume and play/pause go through:
 
 | System | Volume | Play / pause |
 |---|---|---|
@@ -75,7 +84,8 @@ stop.
 ## Privacy
 
 The plugin uses no network. It reads the picture you name, and writes `pictures.json` (how each
-picture was zoomed and moved) and the debug log in its own folder.
+picture was zoomed and moved), `dials.json` (which place in its list each dial was on, and a
+fingerprint of the zones typed, never their names) and the debug log in its own folder.
 
 ## Development
 

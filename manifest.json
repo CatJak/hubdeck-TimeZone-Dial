@@ -1,7 +1,7 @@
 {
   "id": "io.github.catjak.timezones",
   "name": "Time Zones",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "command": "node plugin.js",
   "permissions": [
     "processes",
@@ -11,7 +11,7 @@
     {
       "id": "dial",
       "name": "World clock",
-      "description": "For the dial. Shows the time here; turn to step through the time zones you typed, press to go back to the time here. In a zone the dial names its city, or the name you gave it, shows how many hours it is ahead or behind, and says +1 or -1 when the date there is another than here. Or show your first three zones at once.",
+      "description": "For the dial. Shows the time here; turn to step through the time zones you typed, press to go back to the time here. In a zone the dial names its city, or the name you gave it, shows how many hours it is ahead or behind, and says +1 or -1 when the date there is another than here. A moon shows where it is night. Or show your first three zones at once, and turn to plan a meeting across them.",
       "icon": "circle-dot",
       "inputs": [
         "press",
@@ -24,6 +24,13 @@
           "type": "multiline",
           "default": "",
           "help": "Type a city, e.g. Tokyo or New York, or a zone by its name, e.g. Europe/Warsaw (search the web for \"list of tz database time zones\"). One a line, or with commas between them. To give one a name of your own, add it after =, e.g. Asia/Tokyo = Office (no commas in it). Turning the dial steps through them; a press goes back to the time here. A city or zone not found is said on the dial for a few seconds."
+        },
+        {
+          "key": "here",
+          "label": "Name for the time here",
+          "type": "text",
+          "default": "",
+          "help": "Shown over the time here, e.g. Home. Leave empty for none."
         },
         {
           "key": "face",
@@ -55,8 +62,13 @@
             [
               "none",
               "Nothing"
+            ],
+            [
+              "move",
+              "Move the clocks (plan a meeting)"
             ]
-          ]
+          ],
+          "help": "Move the clocks: each step moves all three by half an hour, to see what time a meeting would be in each place. A press, or a minute without turning, brings them back to now."
         },
         {
           "key": "press",
@@ -91,6 +103,99 @@
             [
               "12",
               "12-hour"
+            ]
+          ]
+        },
+        {
+          "key": "hours",
+          "label": "Hours shown",
+          "type": "select",
+          "default": "here",
+          "options": [
+            [
+              "here",
+              "Ahead or behind the time here (+8 h)"
+            ],
+            [
+              "utc",
+              "From UTC (UTC+9)"
+            ]
+          ]
+        },
+        {
+          "key": "nightFrom",
+          "label": "Moon for night there, from",
+          "type": "select",
+          "default": "22",
+          "options": [
+            [
+              "off",
+              "No moon"
+            ],
+            [
+              "18",
+              "18:00"
+            ],
+            [
+              "19",
+              "19:00"
+            ],
+            [
+              "20",
+              "20:00"
+            ],
+            [
+              "21",
+              "21:00"
+            ],
+            [
+              "22",
+              "22:00"
+            ],
+            [
+              "23",
+              "23:00"
+            ],
+            [
+              "0",
+              "0:00"
+            ]
+          ],
+          "help": "A zone where it is night shows a small moon."
+        },
+        {
+          "key": "nightUntil",
+          "label": "Moon for night there, until",
+          "type": "select",
+          "default": "7",
+          "options": [
+            [
+              "4",
+              "4:00"
+            ],
+            [
+              "5",
+              "5:00"
+            ],
+            [
+              "6",
+              "6:00"
+            ],
+            [
+              "7",
+              "7:00"
+            ],
+            [
+              "8",
+              "8:00"
+            ],
+            [
+              "9",
+              "9:00"
+            ],
+            [
+              "10",
+              "10:00"
             ]
           ]
         },

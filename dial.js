@@ -239,33 +239,55 @@ function ring(v, { color = ACCENT, r = 104, wide = 10, track = TRACK } = {}) {
   return out;
 }
 
+/** A crescent moon, `r` high from its middle, opening to the right: night in a zone. */
+function moon(cx, cy, r, color) {
+  const [top, bottom, R] = [(cy - r).toFixed(2), (cy + r).toFixed(2), (r * 1.8).toFixed(2)];
+  return `<path class="moon" d="M${cx.toFixed(2)} ${top} A${r} ${r} 0 0 0 ${cx.toFixed(2)} ${bottom} A${R} ${R} 0 0 1 ${cx.toFixed(2)} ${top} Z" fill="${color}"/>`;
+}
+
+/** One centred line, as line() draws it, with a moon before it when `night`. */
+function nightLine(y, px, color, s, night, { min = px, margin = 12 } = {}) {
+  if (!night) return line(y, px, color, s, { min, margin });
+  s = clean(s);
+  const r = Math.round(px * 0.5);
+  const gap = Math.round(px * 0.35);
+  const w = s ? width(s, px) : 0;
+  const all = 2 * r + (s ? gap + w : 0);
+  // too long with a moon: the words alone, as without one
+  if (all > room(y, px, margin)) return line(y, px, color, s, { min, margin });
+  const left = C - all / 2;
+  return moon(left + r, y - px * 0.36, r, color) + (s ? text(left + 2 * r + gap, y, px, color, s, { anchor: "start" }) : "");
+}
+
 // ---------- the clock ----------
 
 /**
  * The clock: `time` and `date` as they read (zones.js), `second` of the minute for the thin ring
  * (left out: no ring, and the picture changes once a minute). In a zone: `label`, its city or
  * the name typed for it, over the time, `ahead` ("+1", "-1") when the date there is another than
- * here, and `hours` ("+8 h") under the date when its clock is another than here.
+ * here, and `hours` ("+8 h", or "UTC+9") under the date, with a moon before it when it is
+ * `night` there. The time here can have a `label` too.
  */
-function clock({ time, date, second, label = "", ahead = "", hours = "" }) {
+function clock({ time, date, second, label = "", ahead = "", hours = "", night = false }) {
   const edge = second === undefined ? "" : ring(second / 60, { r: 113, wide: 4, track: TRACK_FAINT });
   const where = label ? line(78, 17, PICTURE ? FG : ACCENT_WORDS, label, { min: 12, margin: 20 }) : "";
-  return svg(edge + badge(ahead) + where + line(140, 66, FG, time, { min: 40, margin: 22 }) + line(174, 17, quiet(), date, { min: 13, margin: 24 }) + line(198, 15, quiet(), hours, { min: 12, margin: 24 }), undefined, backdrop());
+  return svg(edge + badge(ahead) + where + line(140, 66, FG, time, { min: 40, margin: 22 }) + line(174, 17, quiet(), date, { min: 13, margin: 24 }) + nightLine(198, 15, quiet(), hours, night, { min: 12, margin: 24 }), undefined, backdrop());
 }
 
 /**
  * Up to three zones at once, a quiet list as HubDeck's weather lists its three days:
  * rows of { time, label, hours, ahead }, each the time with its city, the hours and the day under
- * it ("Tokyo · +8 h · +1 day").
+ * it ("Tokyo · +8 h · +1 day"), with a moon before it when it is `night` there. `moved`: how far
+ * the clocks were moved from now ("+2:30 h"), in a badge at the top.
  */
-function list(rows) {
+function list(rows, moved = "") {
   rows = rows.slice(0, 3);
   const top = 126 - (rows.length - 1) * 26;
-  let body = "";
-  rows.forEach(({ time, label, hours, ahead }, i) => {
+  let body = badge(moved);
+  rows.forEach(({ time, label, hours, ahead, night }, i) => {
     const y = top + i * 52;
     body += line(y, 28, FG, time, { min: 18, margin: 14 });
-    body += line(y + 18, 13, quiet(), [label, hours, ahead && `${ahead} ${Math.abs(Number(ahead)) === 1 ? "day" : "days"}`].filter(Boolean).join(" · "), { min: 11, margin: 14 });
+    body += nightLine(y + 18, 13, quiet(), [label, hours, ahead && `${ahead} ${Math.abs(Number(ahead)) === 1 ? "day" : "days"}`].filter(Boolean).join(" · "), night, { min: 11, margin: 14 });
   });
   return svg(body, undefined, backdrop());
 }

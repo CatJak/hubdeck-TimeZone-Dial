@@ -1,6 +1,6 @@
 {
   "name": "hubdeck-timezone-dial",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "HubDeck plugin: a world clock on the dial",
   "scripts": {
     "test": "node test/e2e.mjs"

@@ -90,6 +90,7 @@ function format(zone, kind, hour12) {
     const timeZone = zone ?? undefined; // none: the computer's own
     if (kind === "time") f = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit", hour12, timeZone });
     else if (kind === "date") f = new Intl.DateTimeFormat([], { weekday: "long", day: "numeric", month: "short", timeZone });
+    else if (kind === "hour") f = new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", numberingSystem: "latn", timeZone });
     else if (kind === "offset") f = new Intl.DateTimeFormat("en-US", { timeZoneName: "longOffset", timeZone });
     else f = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "numeric", day: "numeric", calendar: "gregory", numberingSystem: "latn", timeZone });
     if (formats.size >= 200) formats.clear();
@@ -112,9 +113,10 @@ function offsetOf(instant, zone) {
 
 /**
  * What the clock reads at `instant` (a Date) in `zone` (an IANA name; null: the computer's own
- * zone): { time, date, days, apart }. `days`: how many days the date there is ahead of the
+ * zone): { time, date, days, apart, offset, hour }. `days`: how many days the date there is ahead of the
  * computer's own (+1, 0, -1; +2 or -2 between the two ends of the date line). `apart`: how many
- * minutes the clock there is ahead of the computer's own (-300: five hours behind). `hour12`: true, false, or
+ * minutes the clock there is ahead of the computer's own (-300: five hours behind). `offset`: how
+ * many minutes it is ahead of UTC. `hour`: the hour there, 0 to 23. `hour12`: true, false, or
  * undefined for as the system has it.
  */
 function at(instant, zone = null, { hour12 } = {}) {
@@ -123,6 +125,8 @@ function at(instant, zone = null, { hour12 } = {}) {
     date: format(zone, "date").format(instant),
     days: zone ? dayOf(instant, zone) - dayOf(instant, null) : 0,
     apart: zone ? offsetOf(instant, zone) - offsetOf(instant, null) : 0,
+    offset: offsetOf(instant, zone),
+    hour: Number(format(zone, "hour").format(instant)) % 24,
   };
 }
 
@@ -137,4 +141,16 @@ function hours(apart) {
   return `${apart > 0 ? "+" : "-"}${Math.floor(n / 60)}${m ? `:${String(m).padStart(2, "0")}` : ""} h`;
 }
 
-module.exports = { parse, at, ahead, hours, labelOf, MOST };
+/** "UTC+9", "UTC-3:30", "UTC+5:45", or "UTC", from minutes ahead of UTC. */
+const utc = (offset) => (offset ? `UTC${hours(offset).slice(0, -2)}` : "UTC");
+
+/**
+ * Whether `hour` (0 to 23) is in the night that starts at the hour `from` and ends at the hour
+ * `until`: 22 and 7 is 22:00 to 6:59. A night that starts and ends at the same hour is none.
+ */
+function night(hour, from, until) {
+  if (![hour, from, until].every(Number.isInteger) || from === until) return false;
+  return from > until ? hour >= from || hour < until : hour >= from && hour < until;
+}
+
+module.exports = { parse, at, ahead, hours, utc, night, labelOf, MOST };

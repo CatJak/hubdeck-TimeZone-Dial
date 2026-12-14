@@ -90,7 +90,7 @@ async function start(now, tz, dials) {
   plugin = spawn("node", [join(root, "plugin.js")], {
     cwd: root,
     stdio: ["ignore", "inherit", "inherit"],
-    env: { ...process.env, HOME: scratch, PATH: `${join(here, "bin")}:${process.env.PATH}`, LC_ALL: "en_GB.UTF-8", LANG: "en_GB.UTF-8", TZ: tz, TZD_NOW: now, TZD_STATE_DIR: scratch, FAKE_WPCTL_STATE: volumeFile, FAKE_PLAYERS: playersFile, FAKE_BUSCTL_LOG: busLog, TZD_MEMORY_EVERY: "2000", TZD_VIDEO_AT_MOST: "2500", HUBDECK_PORT: String(port), HUBDECK_PLUGIN: manifest.id, HUBDECK_TOKEN: "secret" },
+    env: { ...process.env, HOME: scratch, PATH: `${join(here, "bin")}:${process.env.PATH}`, LC_ALL: "en_GB.UTF-8", LANG: "en_GB.UTF-8", TZ: tz, TZD_NOW: now, TZD_STATE_DIR: scratch, FAKE_WPCTL_STATE: volumeFile, FAKE_PLAYERS: playersFile, FAKE_BUSCTL_LOG: busLog, TZD_MEMORY_EVERY: "2000", TZD_VIDEO_AT_MOST: "2500", TZD_MOVED_LASTS: "1500", HUBDECK_PORT: String(port), HUBDECK_PLUGIN: manifest.id, HUBDECK_TOKEN: "secret" },
   });
   await until(() => socket, "the plugin to register");
   for (const [context, [action, settings]] of Object.entries(keys)) toHubDeck({ event: "willAppear", action, context, settings });
@@ -99,6 +99,8 @@ async function start(now, tz, dials) {
 const turn = (context, ticks) => toHubDeck({ event: "dialRotate", action: keys[context][0], context, settings: keys[context][1], ticks });
 /** The words on a dial, in the order they are drawn. */
 const texts = (context) => (images[context] ?? "").match(/>[^<]+</g)?.map((s) => s.slice(1, -1)) ?? [];
+/** How many moons a dial shows: night in that many zones. */
+const moons = (context) => (images[context] ?? "").split('class="moon"').length - 1;
 const reads = (context, want, what) => until(() => JSON.stringify(texts(context)) === JSON.stringify(want), () => `${context} to read ${JSON.stringify(want)} (${what}); it reads ${JSON.stringify(texts(context))}`);
 const shows = (context, what, ...words) => until(() => words.every((w) => images[context]?.includes(w)), () => `${context} to show ${words.join(", ")} (${what}); it shows ${JSON.stringify(texts(context))}`);
 // A press as HubDeck 0.2.5 sends it to a plugin's action (engine/mod.rs, on_input): keyDown at the
@@ -474,6 +476,16 @@ try {
     // the three weeks in March when one has changed and the other not; Sydney, whose year runs the other way
     assert.deepEqual(apartReads("Europe/Warsaw", [["2026-03-08T06:59:59Z", "America/New_York"], ["2026-03-08T07:00:00Z", "America/New_York"], ["2026-03-29T00:59:59Z", "America/New_York"], ["2026-03-29T01:00:00Z", "America/New_York"], ["2026-01-15T12:00:00Z", "Australia/Sydney"], ["2026-07-15T12:00:00Z", "Australia/Sydney"], ["2026-07-15T12:00:00Z", "Asia/Kathmandu"], ["2026-07-15T12:00:00Z", "Europe/Berlin"]]), ["-6 h", "-5 h", "-5 h", "-6 h", "+10 h", "+8 h", "+3:45 h", ""]);
   });
+  await step("the hours from UTC, the hour there and the night", () => {
+    const zones = require("../zones.js");
+    assert.deepEqual([540, -210, 345, 0, -600, 840].map(zones.utc), ["UTC+9", "UTC-3:30", "UTC+5:45", "UTC", "UTC-10", "UTC+14"]);
+    const t = new Date("2026-07-01T00:00:00Z");
+    assert.deepEqual(["Asia/Tokyo", "Asia/Kathmandu", "America/New_York", "UTC"].map((z) => [zones.at(t, z).hour, zones.at(t, z).offset]), [[9, 540], [5, 345], [20, -240], [0, 0]], "New York on summer time");
+    const night = (from, until) => [...Array(24).keys()].filter((h) => zones.night(h, from, until));
+    assert.deepEqual(night(22, 7), [0, 1, 2, 3, 4, 5, 6, 22, 23], "over midnight, from 22:00 to 6:59");
+    assert.deepEqual(night(0, 5), [0, 1, 2, 3, 4]);
+    assert.deepEqual([night(7, 7), zones.night(Number.NaN, 22, 7)], [[], false]);
+  });
   await step("the dial at a daylight-saving change and across the date line, as HubDeck is sent it", async () => {
     // a minute before Warsaw's clocks go forward, on a computer in UTC
     await start("2026-03-29T00:59:40Z", "UTC", { dial: ["dial", { zones: "Europe/Warsaw\nAmerica/New_York" }] });
@@ -509,6 +521,37 @@ try {
     const hour = Number(texts("dial").find((t) => /^\d{1,2}:\d\d$/.test(t)).split(":")[0]);
     const here = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Warsaw" }).format(new Date()));
     assert.ok([7, 8].includes((hour - here + 24) % 24), `Tokyo reads ${hour} h when it is ${here} h in Warsaw`);
+  });
+
+  await step("a dial starts again on the zone it was left on, when its zones are as they were", async () => {
+    const saved = join(scratch, "dials.json");
+    await start(NOW, "Europe/Warsaw", { "keep/dial": ["dial", { zones: ZONES }], "keep/other": ["dial", { zones: "Asia/Tokyo" }] });
+    turn("keep/dial", 1);
+    turn("keep/dial", 1);
+    await reads("keep/dial", ["New York", "5:30", "Monday 14 Dec", "-6 h"], "the second zone");
+    await until(() => existsSync(saved) && JSON.parse(readFileSync(saved, "utf8"))["keep/dial"]?.at === 2, "dials.json to be written");
+    assert.ok(!/Tokyo|York|Kiritimati/.test(readFileSync(saved, "utf8")), "no zone names in dials.json");
+    await start(NOW, "Europe/Warsaw", { "keep/dial": ["dial", { zones: ZONES }], "keep/other": ["dial", { zones: "Asia/Tokyo" }] });
+    await reads("keep/dial", ["New York", "5:30", "Monday 14 Dec", "-6 h"], "after a restart: where it was left");
+    await reads("keep/other", HERE, "the other dial was never turned: the time here");
+    // new settings while the plugin runs start from the time here, as before
+    settle("keep/dial", { clock: "12" });
+    await reads("keep/dial", ["11:30 am", "Monday 14 Dec"], "new settings");
+    // a press back to the time here is remembered too
+    settle("keep/dial", { clock: "24" });
+    turn("keep/dial", 1);
+    await reads("keep/dial", ["Tokyo", "19:30", "Monday 14 Dec", "+8 h"], "Tokyo");
+    press("keep/dial");
+    await until(() => JSON.parse(readFileSync(saved, "utf8"))["keep/dial"]?.at === 0, "the press to be saved");
+    turn("keep/dial", 1);
+    await until(() => JSON.parse(readFileSync(saved, "utf8"))["keep/dial"]?.at === 1, "Tokyo to be saved");
+    // the zones changed while the plugin was not running: the time here
+    await start(NOW, "Europe/Warsaw", { "keep/dial": ["dial", { zones: "America/New_York\nAsia/Tokyo" }] });
+    await reads("keep/dial", HERE, "another list: the time here");
+    // a dials.json that is no JSON is no trouble
+    writeFileSync(saved, "{ not json");
+    await start(NOW, "Europe/Warsaw", { "keep/dial": ["dial", { zones: ZONES }] });
+    await reads("keep/dial", HERE, "a broken dials.json");
   });
 
   // ---- one zone at a time ----
@@ -552,6 +595,42 @@ try {
     await reads("dial", ["18:30", "Office · +7 h", "16:00", "Mumbai · +4:30 h", "7:30", "Sao Paulo · -4 h"], "the list");
     settle("dial", { face: "one", zones: ZONES });
     await reads("dial", HERE, "the five zones again");
+  });
+  await step("a name for the time here, the hours from UTC, and a moon where it is night", async () => {
+    settle("dial", { here: "  Home " });
+    await reads("dial", ["Home", ...HERE], "the name for here");
+    assert.equal(moons("dial"), 0, "no moon for the time here");
+    turn("dial", 1);
+    await reads("dial", ["Tokyo", "19:30", "Monday 14 Dec", "+8 h"], "Tokyo: 19:30 is not night");
+    assert.equal(moons("dial"), 0);
+    turn("dial", 1);
+    await reads("dial", ["New York", "5:30", "Monday 14 Dec", "-6 h"], "New York at 5:30");
+    assert.equal(moons("dial"), 1, "night in New York");
+    settle("dial", { here: "", hours: "utc" });
+    await reads("dial", [...HERE, "UTC+1"], "the time here, from UTC");
+    turn("dial", 1);
+    await reads("dial", ["Tokyo", "19:30", "Monday 14 Dec", "UTC+9"], "Tokyo, from UTC");
+    turn("dial", -1);
+    await reads("dial", [...HERE, "UTC+1"], "back to here");
+    turn("dial", -1);
+    await reads("dial", ["Kathmandu", "16:15", "Monday 14 Dec", "UTC+5:45"], "a quarter of an hour off");
+    settle("dial", { hours: "here", nightFrom: "16" });
+    await reads("dial", HERE, "new settings");
+    turn("dial", -1);
+    await reads("dial", ["Kathmandu", "16:15", "Monday 14 Dec", "+4:45 h"], "Kathmandu");
+    assert.equal(moons("dial"), 1, "night from 16:00");
+    settle("dial", { nightFrom: "off" });
+    turn("dial", 1);
+    turn("dial", 1);
+    await reads("dial", ["New York", "5:30", "Monday 14 Dec", "-6 h"], "New York");
+    assert.equal(moons("dial"), 0, "no moon when it is off");
+    settle("dial", { nightFrom: "22", nightUntil: "5" });
+    turn("dial", 1);
+    turn("dial", 1);
+    await reads("dial", ["New York", "5:30", "Monday 14 Dec", "-6 h"], "New York");
+    assert.equal(moons("dial"), 0, "night over at 5:00");
+    settle("dial", { nightUntil: "7" });
+    await reads("dial", HERE, "the time here");
   });
   await step("a press goes back to the time here; on a dial with gestures too, where it comes as a keyUp alone", async () => {
     press("dial");
@@ -713,6 +792,33 @@ try {
     assert.deepEqual([pressed().length, readFileSync(volumeFile, "utf8").trim()], [2, "0.40"], "neither the player nor the volume is touched");
     press("dial");
     await reads("dial", HERE, "the time here");
+  });
+  await step("on the list, turning can move the clocks from now; a press, or a moment left alone, brings them back", async () => {
+    const pressed = () => (existsSync(busLog) ? readFileSync(busLog, "utf8").trim().split("\n").filter(Boolean) : []);
+    settle("dial", { face: "three", turn: "move" });
+    await reads("dial", LIST, "the list");
+    assert.equal(moons("dial"), 1, "night in Kiritimati");
+    turn("dial", 3);
+    await reads("dial", ["+1:30 h", "21:00", "Tokyo · +8 h", "7:00", "New York · -6 h", "2:00", "Kiritimati · +13 h · +1 day"], "an hour and a half on");
+    assert.equal(readFileSync(volumeFile, "utf8").trim(), "0.40", "the volume is left alone");
+    const before = pressed().length;
+    press("dial");
+    await reads("dial", LIST, "a press: back to now");
+    assert.equal(pressed().length, before, "and the player is not told");
+    // back to yesterday evening here: the days are counted from the moved time here
+    turn("dial", -24);
+    await reads("dial", ["-12 h", "7:30", "Tokyo · +8 h · +1 day", "17:30", "New York · -6 h", "12:30", "Kiritimati · +13 h · +1 day"], "twelve hours back");
+    await reads("dial", LIST, "left alone: back to now");
+    // not moved: a press does what is picked for it
+    writeFileSync(playersFile, "vlc=Playing");
+    press("dial");
+    await until(() => pressed().length === before + 1, "the player to be told");
+    // with no zone there is nothing to move
+    settle("dial", { zones: "" });
+    turn("dial", 2);
+    await reads("dial", HERE, "no zones: the time here, not moved");
+    settle("dial", { face: "one", turn: "volume", zones: ZONES });
+    await reads("dial", HERE, "one zone at a time again");
   });
   await step("on a Mac and on Windows the volume and play/pause run what those systems have (the commands only: nothing here can run them)", async () => {
     const system = require("../system.js");
@@ -1198,7 +1304,7 @@ try {
       await until(() => log().includes("received keyUp") && log().includes("turn done"), "what HubDeck sends to be written down");
       assert.match(log(), /received willAppear action=dial context=dial settings: .*zones:set picture:set/);
       assert.match(log(), /dial dial: 5 zone\(s\) to show, 1 name\(s\) that are no zones/);
-      assert.match(log(), /dial dial: turn 1, before: face=one at=0 zones=5 unknown=1 overlay=yes/);
+      assert.match(log(), /dial dial: turn 1, before: face=one at=0 zones=5 unknown=1 moved=0 overlay=yes/);
       // no texts from the settings: no zone, no file
       for (const typed of ["Tokyo", "Kiritimati", "Warsw", "wide.png", scratch]) assert.ok(!log().includes(typed), `the debug log does not hold ${typed}`);
       unlinkSync(join(scratch, "debug.txt"));
