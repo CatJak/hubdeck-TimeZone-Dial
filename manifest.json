@@ -1,7 +1,7 @@
 {
   "id": "io.github.catjak.timezones",
   "name": "Time Zones",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "command": "node plugin.js",
   "permissions": [
     "processes",
@@ -66,9 +66,55 @@
             [
               "move",
               "Move the clocks (plan a meeting)"
+            ],
+            [
+              "scroll",
+              "Scroll the window under the mouse (Linux)"
             ]
           ],
           "help": "Move the clocks: each step moves all three by half an hour, to see what time a meeting would be in each place. A press, or a minute without turning, brings them back to now."
+        },
+        {
+          "key": "scrollaxis",
+          "label": "Scrolling: direction",
+          "type": "select",
+          "default": "vertical",
+          "options": [
+            [
+              "vertical",
+              "Up / down"
+            ],
+            [
+              "horizontal",
+              "Left / right"
+            ]
+          ],
+          "help": "Scrolling works on Linux only, and needs python3 and HubDeck's udev rule for /dev/uinput, the one HubDeck's own hotkeys and scrolling use."
+        },
+        {
+          "key": "scrollway",
+          "label": "Scrolling: turning clockwise",
+          "type": "select",
+          "default": "up",
+          "options": [
+            [
+              "up",
+              "Scrolls up (or right)"
+            ],
+            [
+              "down",
+              "Scrolls down (or left)"
+            ]
+          ],
+          "help": "Scrolls up (or right) is what HubDeck's own Scroll does. Pick the other if it feels the wrong way round, as people pick natural scrolling on a touchpad or not."
+        },
+        {
+          "key": "scrollamount",
+          "label": "Scrolling: wheel clicks per detent",
+          "type": "number",
+          "default": 1,
+          "min": 1,
+          "max": 10
         },
         {
           "key": "press",

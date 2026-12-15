@@ -90,7 +90,7 @@ async function start(now, tz, dials) {
   plugin = spawn("node", [join(root, "plugin.js")], {
     cwd: root,
     stdio: ["ignore", "inherit", "inherit"],
-    env: { ...process.env, HOME: scratch, PATH: `${join(here, "bin")}:${process.env.PATH}`, LC_ALL: "en_GB.UTF-8", LANG: "en_GB.UTF-8", TZ: tz, TZD_NOW: now, TZD_STATE_DIR: scratch, FAKE_WPCTL_STATE: volumeFile, FAKE_PLAYERS: playersFile, FAKE_BUSCTL_LOG: busLog, TZD_MEMORY_EVERY: "2000", TZD_VIDEO_AT_MOST: "2500", TZD_MOVED_LASTS: "1500", HUBDECK_PORT: String(port), HUBDECK_PLUGIN: manifest.id, HUBDECK_TOKEN: "secret" },
+    env: { ...process.env, HOME: scratch, PATH: `${join(here, "bin")}:${process.env.PATH}`, LC_ALL: "en_GB.UTF-8", LANG: "en_GB.UTF-8", TZ: tz, TZD_NOW: now, TZD_STATE_DIR: scratch, FAKE_WPCTL_STATE: volumeFile, FAKE_PLAYERS: playersFile, FAKE_BUSCTL_LOG: busLog, TZD_MEMORY_EVERY: "2000", TZD_VIDEO_AT_MOST: "2500", TZD_MOVED_LASTS: "1500", TZD_SCROLL_DEVICE: join(scratch, "scroll.bin"), HUBDECK_PORT: String(port), HUBDECK_PLUGIN: manifest.id, HUBDECK_TOKEN: "secret" },
   });
   await until(() => socket, "the plugin to register");
   for (const [context, [action, settings]] of Object.entries(keys)) toHubDeck({ event: "willAppear", action, context, settings });
@@ -762,6 +762,31 @@ try {
     await sleep(500);
     assert.deepEqual([volume(), texts("dial")], ["0.40", LIST], "turning does nothing");
     settle("dial", { turn: "volume" });
+  });
+  await step("on the list, turning can scroll, up/down or left/right, either way round, as many wheel clicks as picked", async () => {
+    // scroll.py writes the events it would send a uinput device to a file (TZD_SCROLL_DEVICE)
+    const file = join(scratch, "scroll.bin");
+    const events = () => {
+      const b = existsSync(file) ? readFileSync(file) : Buffer.alloc(0);
+      const out = [];
+      for (let at = 0; at + 24 <= b.length; at += 24) out.push([b.readUInt16LE(at + 16), b.readUInt16LE(at + 18), b.readInt32LE(at + 20)]);
+      return out;
+    };
+    settle("dial", { turn: "scroll", scrollamount: 3 });
+    turn("dial", 2);
+    await until(() => events().length >= 2, "the first scroll");
+    turn("dial", -1);
+    await until(() => events().length >= 4, "the second scroll");
+    settle("dial", { scrollaxis: "horizontal", scrollamount: 1 });
+    turn("dial", -2);
+    await until(() => events().length >= 6, "the sideways scroll");
+    settle("dial", { scrollaxis: "vertical", scrollway: "down", scrollamount: 2 });
+    turn("dial", 1);
+    await until(() => events().length >= 8, "the reversed scroll");
+    // EV_REL (2) REL_WHEEL (8) or REL_HWHEEL (6), then EV_SYN SYN_REPORT
+    assert.deepEqual(events(), [[2, 8, 6], [0, 0, 0], [2, 8, -3], [0, 0, 0], [2, 6, -2], [0, 0, 0], [2, 8, -2], [0, 0, 0]]);
+    assert.deepEqual(texts("dial"), LIST, "the list stays, with no notice that it can't scroll");
+    settle("dial", { turn: "volume", scrollaxis: "vertical", scrollway: "up", scrollamount: 1 });
   });
   await step("on the list, a press plays or pauses the computer's player, or does nothing, as picked", async () => {
     const pressed = () => (existsSync(busLog) ? readFileSync(busLog, "utf8").trim().split("\n").filter(Boolean) : []);

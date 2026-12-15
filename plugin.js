@@ -19,8 +19,9 @@ const pictures = require("./picture.js");
 const videos = require("./video.js");
 const zones = require("./zones.js");
 const computer = require("./system.js").on();
+const scrolling = require("./scroll.js");
 
-process.on("exit", () => videos.stop()); // an ffmpeg at work on a video does not outlive the plugin
+process.on("exit", () => (videos.stop(), scrolling.stop())); // an ffmpeg at work on a video does not outlive the plugin
 
 /** Where the pictures' framing is remembered, and the debug log written. */
 const STATE_DIR = process.env.TZD_STATE_DIR || __dirname;
@@ -184,6 +185,7 @@ async function dialTurned(context, { settings }, ticks) {
   if (listFace(settings)) {
     const turn = settings?.turn ?? "volume";
     if (turn === "volume") return systemVolume(context, ticks);
+    if (turn === "scroll") return scrollWindow(context, settings, ticks);
     if (turn === "move" && zonesOf(settings).zones.length) {
       // each tick counts: a quick turn moves the clocks further
       d.moved = Math.min(MOVE_MOST, Math.max(-MOVE_MOST, d.moved + (Math.trunc(Number(ticks)) || 0) * MOVE_BY));
@@ -252,6 +254,19 @@ async function systemVolume(context, ticks) {
     dialOverlay(context, () => draw.notice("Can't change the volume here"));
   } finally {
     volumeBusy = false;
+  }
+}
+
+/** Scrolls the window under the mouse, on Linux: clockwise is up (or right) as HubDeck's own Scroll, or the other way round if picked. */
+async function scrollWindow(context, settings, ticks) {
+  if (process.platform !== "linux") return dialOverlay(context, () => draw.notice("Scrolling works on Linux only"));
+  const clicks = Math.min(10, Math.max(1, Math.round(Number(settings?.scrollamount) || 1)));
+  const way = settings?.scrollway === "down" ? -1 : 1;
+  try {
+    await scrolling.scroll(way * (Math.trunc(Number(ticks)) || 0) * clicks, settings?.scrollaxis === "horizontal");
+  } catch (e) {
+    logOnce(`scroll: ${e.message}`);
+    dialOverlay(context, () => draw.notice(/python3/.test(e.message) ? "Can't scroll: python3 is missing" : "Can't scroll (see HubDeck's log)"));
   }
 }
 
@@ -676,7 +691,7 @@ function debug(message) {
 }
 
 /** The dial's settings that are choices, not texts; of the texts only whether they are filled in. */
-const CHOICES = ["face", "turn", "press", "clock", "hours", "nightFrom", "nightUntil", "motion", "font", "color", "intensity", "background", "darken", "adjust"];
+const CHOICES = ["face", "turn", "press", "clock", "hours", "nightFrom", "nightUntil", "motion", "font", "color", "intensity", "background", "darken", "adjust", "scrollaxis", "scrollway", "scrollamount"];
 const TEXTS = ["zones", "here", "picture"];
 function debugSettings(settings) {
   const s = settings ?? {};

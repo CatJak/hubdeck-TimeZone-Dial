@@ -25,6 +25,9 @@ Then bind the dial to **World clock**, in the group **Time Zones**.
 - **ffmpeg**, only for a video as the background picture. Without it everything else works, and
   the dial says that a video needs it.
 - For the volume and play/pause of the three-zone face, what your system has for it; see below.
+- **Python 3 and access to `/dev/uinput`**, only for scrolling with the dial, on Linux. Most
+  distributions have Python 3; HubDeck's udev rule (`70-masterhub.rules`, the one its own hotkeys
+  and scrolling need) gives the access. Without them the dial says it can't scroll.
 
 ## The dial
 
@@ -49,7 +52,8 @@ there. Pick the hours, or no moon, in the settings.
 **Hours shown.** Ahead or behind the time here (`+8 h`), or from UTC (`UTC+9`), as you pick.
 
 **The first three zones at once.** A list of three times, each with its city, the hours it is ahead or behind, and the day. Here turning sets
-the computer's volume, or moves all three clocks to plan a meeting, and a press plays or pauses
+the computer's volume, moves all three clocks to plan a meeting, or scrolls the window under the
+mouse (Linux only), and a press plays or pauses
 its player, or they do nothing, as you pick. Moving the clocks goes by half an hour a step, with
 how far they are moved at the top (`+2:30 h`); a press, or a minute without turning, brings them
 back to now. The volume and play/pause go through:
@@ -61,6 +65,13 @@ back to now. The volume and play/pause go through:
 | Windows | PowerShell presses the volume keys | PowerShell presses the play/pause key |
 
 On Windows the dial shows no volume ring: Windows shows its own.
+
+Scrolling works as HubDeck's own Scroll does: up and down or left and right, one to ten wheel
+clicks per detent, clockwise up (or right), or the other way round if you prefer, as people pick
+natural scrolling on a touchpad or not. It sends real mouse-wheel clicks through a virtual mouse
+named "TimeZone dial scroll", made by `scroll.py` (which `scroll.js` starts on the first turn that
+scrolls), which is there while the plugin runs and never moves the pointer or clicks. On macOS
+and Windows the dial says scrolling works on Linux only.
 
 **The look.** A 12-hour or 24-hour clock, or as the system has it; the font, the colour and its
 intensity, the background. A background picture by its full path: a PNG, JPEG, GIF or WebP, or a
